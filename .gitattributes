@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+data/*.csv -text
+data/*.geojson -text

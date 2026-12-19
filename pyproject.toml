@@ -1,0 +1,24 @@
+[project]
+name = "step2-library-map"
+version = "0.1.0"
+description = "공간정보 서비스 개발 STEP2(바이브 코딩) 실습: 우리 동네 공공도서관 찾기"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "psycopg[binary]",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "httpx2",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
