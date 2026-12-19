@@ -43,7 +43,7 @@ def libraries(bbox: str = Query(..., description="minx,miny,maxx,maxy (EPSG:4326
 def libraries_near(lon: float = Query(..., ge=-180, le=180, description="경도", examples=[126.978]),
                    lat: float = Query(..., ge=-90, le=90, description="위도", examples=[37.5665]),
                    r: int = Query(1000, gt=0, le=20000, description="반경(m)")):
-    params = {"lon": lon, "lat": lat, "r": r, "limit": MAX_FEATURES}
+    params = {"lng": lon, "lat": lat, "r": r, "limit": MAX_FEATURES}
     return fetch_geojson(queries.LIBRARIES_NEAR, params)
 
 

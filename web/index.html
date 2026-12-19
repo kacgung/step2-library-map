@@ -130,7 +130,7 @@
           const [lon, lat] = f.geometry.coordinates;   // GeoJSON은 [경도, 위도]
           const li = document.createElement('li');
           li.innerHTML = `${esc(f.properties.name)} <span class="dist">${esc(f.properties.lib_type)} · ${f.properties.distance_m.toLocaleString()} m</span>`;
-          li.onclick = () => map.setView([lat, lon], 16);   // Leaflet은 [위도, 경도]
+          li.onclick = () => map.setView([lon, lat], 16);
           listEl.appendChild(li);
         }
       } catch (err) {
