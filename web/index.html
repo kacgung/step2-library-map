@@ -37,24 +37,52 @@
     // DB에서 온 글자를 HTML에 넣기 전에 이스케이프 (이름에 <, > 같은 글자가 있어도 태그로 해석되지 않게)
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-    // 임시 데이터: GeoJSON 좌표는 [경도, 위도] 순서
-    const sample = {
-      type: 'FeatureCollection',
-      features: [
-        { type: 'Feature', geometry: { type: 'Point', coordinates: [126.9779, 37.5662] }, properties: { name: '서울도서관', lib_type: '공공도서관' } },
-        { type: 'Feature', geometry: { type: 'Point', coordinates: [126.9837, 37.5815] }, properties: { name: '정독도서관', lib_type: '공공도서관' } },
-        { type: 'Feature', geometry: { type: 'Point', coordinates: [126.9812, 37.5526] }, properties: { name: '남산도서관', lib_type: '공공도서관' } },
-      ]
+    const API_BASE = 'http://localhost:8000';
+
+    // 안내 문구 (요청 실패 시)
+    const notice = L.control({ position: 'topright' });
+    notice.onAdd = () => {
+      const div = L.DomUtil.create('div', 'legend notice');
+      div.style.display = 'none';
+      return div;
+    };
+    notice.addTo(map);
+    const showNotice = (text) => {
+      const div = notice.getContainer();
+      div.textContent = text || '';
+      div.style.display = text ? 'block' : 'none';
     };
 
-    L.geoJSON(sample, {
-      pointToLayer: (feature, latlng) => L.circleMarker(latlng, {
-        radius: 7, weight: 1, color: '#fff', fillColor: colorOf(feature.properties.lib_type), fillOpacity: 0.9
-      }),
-      onEachFeature: (feature, layer) => {
-        layer.bindPopup(`<b>${esc(feature.properties.name)}</b><br>${esc(feature.properties.lib_type)}`);
+    let libraryLayer = null;
+
+    async function loadLibraries() {
+      const b = map.getBounds();
+      const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(v => v.toFixed(6)).join(',');
+      try {
+        const res = await fetch(`${API_BASE}/libraries?bbox=${bbox}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const geojson = await res.json();
+
+        if (libraryLayer) map.removeLayer(libraryLayer);   // 이전 마커 지우기
+        libraryLayer = L.geoJSON(geojson, {
+          pointToLayer: (feature, latlng) => L.circleMarker(latlng, {
+            radius: 6, weight: 1, color: '#fff', fillColor: colorOf(feature.properties.lib_type), fillOpacity: 0.9
+          }),
+          onEachFeature: (feature, layer) => {
+            layer.bindPopup(`<b>${esc(feature.properties.name)}</b><br>${esc(feature.properties.lib_type)}`);
+          }
+        }).addTo(map);
+
+        const n = geojson.features.length;
+        showNotice(n >= 1000 ? `도서관이 많아 ${n}곳만 표시합니다. 확대해 보세요.` : '');
+      } catch (err) {
+        console.error(err);
+        showNotice('도서관 정보를 불러오지 못했습니다. API 서버가 켜져 있는지 확인하세요.');
       }
-    }).addTo(map);
+    }
+
+    map.on('moveend', loadLibraries);
+    loadLibraries();
 
     // 범례
     const legend = L.control({ position: 'bottomright' });
