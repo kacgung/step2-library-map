@@ -7,13 +7,35 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <style>
     html, body { margin: 0; height: 100%; font-family: "Malgun Gothic", sans-serif; }
-    #map { height: 100%; }
+    body { display: flex; }
+    #map { flex: 1; height: 100%; }
+    #panel { width: 300px; height: 100%; overflow-y: auto; padding: 12px; box-sizing: border-box; border-left: 1px solid #ccc; font-size: 14px; }
+    #panel h2 { font-size: 16px; margin: 0 0 8px; }
+    #panel label { display: block; margin: 6px 0; }
+    #panel ol { padding-left: 20px; margin: 8px 0; }
+    #panel li { margin: 3px 0; cursor: pointer; }
+    #panel li:hover { text-decoration: underline; }
+    #panel .dist { color: #666; font-size: 12px; }
     .legend { background: #fff; padding: 8px 10px; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.3); font-size: 13px; line-height: 1.6; }
     .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
   </style>
 </head>
 <body>
   <div id="map"></div>
+  <aside id="panel">
+    <h2>우리 동네 도서관</h2>
+    <label>반경
+      <select id="radius">
+        <option value="500">500 m</option>
+        <option value="1000" selected>1 km</option>
+        <option value="2000">2 km</option>
+        <option value="3000">3 km</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="choropleth"> 서울 행정동별 도서관 수</label>
+    <p id="near-summary">지도를 클릭하면 반경 안의 도서관을 가까운 순으로 보여 줍니다.</p>
+    <ol id="near-list"></ol>
+  </aside>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
@@ -83,6 +105,80 @@
 
     map.on('moveend', loadLibraries);
     loadLibraries();
+
+    // ── 실습 3: 클릭 → 반경 검색 ──────────────────────────────
+    const nearLayer = L.layerGroup().addTo(map);
+    const summaryEl = document.getElementById('near-summary');
+    const listEl = document.getElementById('near-list');
+
+    let nearSeq = 0;   // 클릭을 빠르게 여러 번 하면 마지막 결과만 보여 준다
+
+    async function searchNear(latlng) {
+      const seq = ++nearSeq;
+      const r = Number(document.getElementById('radius').value);
+      nearLayer.clearLayers();
+      L.circle(latlng, { radius: r, color: '#d62728', weight: 2, fillOpacity: 0.05 }).addTo(nearLayer);
+      listEl.innerHTML = '';
+      try {
+        const url = `${API_BASE}/libraries/near?lon=${latlng.lng.toFixed(6)}&lat=${latlng.lat.toFixed(6)}&r=${r}`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const geojson = await res.json();
+        if (seq !== nearSeq) return;   // 그사이 새 검색이 시작됐으면 이 결과는 버린다
+        summaryEl.textContent = `반경 ${r.toLocaleString()} m 안 도서관 ${geojson.features.length}곳`;
+        for (const f of geojson.features) {
+          const [lon, lat] = f.geometry.coordinates;   // GeoJSON은 [경도, 위도]
+          const li = document.createElement('li');
+          li.innerHTML = `${esc(f.properties.name)} <span class="dist">${esc(f.properties.lib_type)} · ${f.properties.distance_m.toLocaleString()} m</span>`;
+          li.onclick = () => map.setView([lat, lon], 16);   // Leaflet은 [위도, 경도]
+          listEl.appendChild(li);
+        }
+      } catch (err) {
+        console.error(err);
+        summaryEl.textContent = '반경 검색에 실패했습니다. API 서버를 확인하세요.';
+      }
+    }
+    map.on('click', (e) => searchNear(e.latlng));
+
+    // ── 실습 3: 행정동별 도서관 수 단계구분도 ───────────────────
+    const CLASSES = [   // [최솟값, 색, 라벨]
+      [5, '#08519c', '5곳 이상'],
+      [3, '#3182bd', '3–4곳'],
+      [2, '#6baed6', '2곳'],
+      [1, '#bdd7e7', '1곳'],
+      [0, '#f7f7f7', '0곳'],
+    ];
+    const classOf = (n) => CLASSES.find(([min]) => n >= min);
+    let choroLayer = null;
+    const choroLegend = L.control({ position: 'bottomleft' });
+    choroLegend.onAdd = () => {
+      const div = L.DomUtil.create('div', 'legend');
+      div.innerHTML = '<b>행정동별 도서관 수</b><br>' +
+        CLASSES.map(([, c, label]) => `<i style="background:${c};border-radius:0;border:1px solid #999"></i>${label}`).join('<br>');
+      return div;
+    };
+
+    async function toggleChoropleth(on) {
+      if (choroLayer) { map.removeLayer(choroLayer); choroLayer = null; }
+      choroLegend.remove();
+      if (!on) return;
+      try {
+        const res = await fetch(`${API_BASE}/stats/by-admdong?sido=${encodeURIComponent('서울특별시')}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const geojson = await res.json();
+        choroLayer = L.geoJSON(geojson, {
+          style: (f) => ({ fillColor: classOf(f.properties.lib_count)[1], fillOpacity: 0.7, color: '#666', weight: 0.5 }),
+          onEachFeature: (f, layer) => layer.bindTooltip(`${esc(f.properties.adm_nm)}: ${f.properties.lib_count}곳`, { sticky: true }),
+          interactive: true,
+        }).addTo(map);
+        choroLayer.bringToBack();
+        choroLegend.addTo(map);
+      } catch (err) {
+        console.error(err);
+        showNotice('행정동 집계를 불러오지 못했습니다.');
+      }
+    }
+    document.getElementById('choropleth').addEventListener('change', (e) => toggleChoropleth(e.target.checked));
 
     // 범례
     const legend = L.control({ position: 'bottomright' });

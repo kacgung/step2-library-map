@@ -50,6 +50,7 @@ def main() -> None:
                 "VALUES (%s, %s, %s, %s, ST_SetSRID(ST_MakePoint(%s, %s), 4326))",  # (경도, 위도) 순서
                 rows,
             )
+        conn.execute((Path(__file__).resolve().parent / "indexes.sql").read_text(encoding="utf-8"))
         total = conn.execute("SELECT count(*) FROM library").fetchone()[0]
 
     print(f"적재: {total}건, 건너뜀(위도·경도 없음 또는 0): {skipped}건")
